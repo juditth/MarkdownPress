@@ -53,6 +53,7 @@ class MDP_Admin
      */
     public function add_settings_link($links)
     {
+        if (!current_user_can('manage_options')) return $links;
         $settings_link = '<a href="options-general.php?page=markdownpress">' . __('Settings', 'markdownpress') . '</a>';
         array_unshift($links, $settings_link);
         return $links;
@@ -66,9 +67,24 @@ class MDP_Admin
         if ($hook !== 'settings_page_markdownpress') {
             return;
         }
+        wp_enqueue_style('mdp-base', MDP_PLUGIN_URL . 'admin/assets/atlas-admin.css', [], MDP_VERSION);
         wp_enqueue_style('mdp-admin', MDP_PLUGIN_URL . 'admin/assets/admin.css', array(), MDP_VERSION);
         wp_enqueue_script('mdp-admin', MDP_PLUGIN_URL . 'admin/assets/admin.js', array('jquery'), MDP_VERSION, true);
         wp_localize_script('mdp-admin', 'mdpAdmin', array(
+            'start' => __('Generate Now', 'markdownpress'),
+            'empty' => __('No entries yet.', 'markdownpress'),
+            'working' => __('Processing...', 'markdownpress'),
+            'starting' => __('Starting...', 'markdownpress'),
+            'generating' => __('Generating...', 'markdownpress'),
+            'done' => __('Done!', 'markdownpress'),
+            'error' => __('Error: ', 'markdownpress'),
+            'unknown' => __('Unknown error', 'markdownpress'),
+            'failed' => __('Request failed. Please try again.', 'markdownpress'),
+            'stop' => __('Stop', 'markdownpress'),
+            'stopping' => __('Stopping...', 'markdownpress'),
+            'stopConfirm' => __('Stop the current generation? You can start again later.', 'markdownpress'),
+            'clearConfirm' => __('Delete all cached markdown files? This cannot be undone.', 'markdownpress'),
+            'clearLog' => __('Clear all processing logs?', 'markdownpress'),
             'ajaxUrl' => admin_url('admin-ajax.php'),
             'nonce' => wp_create_nonce('mdp_admin_nonce'),
         ));
@@ -93,11 +109,11 @@ class MDP_Admin
 
         $sanitized['enabled'] = !empty($input['enabled']);
         $sanitized['source'] = in_array($input['source'] ?? '', array('all', 'sitemap')) ? $input['source'] : 'all';
-        $sanitized['post_types'] = isset($input['post_types']) && is_array($input['post_types']) ? array_map('sanitize_text_field', $input['post_types']) : array('post', 'page');
-        $sanitized['include_archives'] = !empty($input['include_archives']);
+        $sanitized['post_types'] = array_values(array_intersect(get_post_types(['public'=>true]), array_filter((array)($input['post_types'] ?? []), 'is_string')));
+        $sanitized['include_archives'] = mdp_get_options()['include_archives'];
         $sanitized['include_authors'] = !empty($input['include_authors']);
         $sanitized['include_taxonomies'] = !empty($input['include_taxonomies']);
-        $sanitized['cron_time'] = preg_match('/^\d{2}:\d{2}$/', $input['cron_time'] ?? '') ? $input['cron_time'] : '02:00';
+        $sanitized['cron_time'] = is_string($input['cron_time'] ?? null) && preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', $input['cron_time']) ? $input['cron_time'] : '02:00';
         $sanitized['batch_size'] = max(1, min(100, intval($input['batch_size'] ?? 20)));
         $sanitized['batch_delay'] = max(1, min(30, intval($input['batch_delay'] ?? 2)));
         $sanitized['generate_all_md'] = !empty($input['generate_all_md']);
@@ -108,8 +124,10 @@ class MDP_Admin
         $sanitized['content_method'] = in_array($input['content_method'] ?? '', array('filter', 'http', 'both')) ? $input['content_method'] : 'filter';
         $sanitized['append_json_schema'] = $sanitized['content_method'] === 'http' && !empty($input['append_json_schema']);
 
-        // Reschedule cron if time changed.
-        mdp_schedule_cron();
+        if (!$sanitized['post_types']) {
+            add_settings_error('mdp_options', 'no_types', __('Select at least one post type.', 'markdownpress'));
+            return mdp_get_options();
+        }
 
         return $sanitized;
     }
@@ -119,6 +137,7 @@ class MDP_Admin
      */
     public function render_page()
     {
+        if (!current_user_can('manage_options')) return;
         $options = mdp_get_options();
         $status = MDP_Generator::get_status();
         $all_post_types = get_post_types(array('public' => true), 'objects');
@@ -126,14 +145,12 @@ class MDP_Admin
         $cache_files = $this->count_cache_files();
         $next_cron = wp_next_scheduled('mdp_cron_generate');
         $is_processing = MDP_Generator::has_queue();
-        $json_schema_available = $options['content_method'] === 'http';
         ?>
-        <div class="wrap mdp-wrap">
-            <h1>
-                <span class="dashicons dashicons-media-text" style="font-size: 30px; margin-right: 8px;"></span>
-                MarkdownPress
-            </h1>
-
+        <div class="wrap mdp-wrap atlas-admin">
+            <header class="aa-head"><div><h1>MarkdownPress <small><?php echo esc_html(MDP_VERSION); ?></small></h1>
+                <p><?php esc_html_e('Public pages in Markdown and summaries for AI tools.', 'markdownpress'); ?></p>
+            </div></header>
+            <details open class="aa-section"><summary><span class="dashicons dashicons-chart-bar" aria-hidden="true"></span><?php esc_html_e('Export status', 'markdownpress'); ?></summary><div class="aa-body">
             <!-- Status cards -->
             <div class="mdp-status-cards">
                 <div class="mdp-card">
@@ -187,18 +204,18 @@ class MDP_Admin
 
             <!-- Action buttons -->
             <div class="mdp-actions">
-                <button id="mdp-generate-now" class="button button-primary button-hero" <?php echo $is_processing ? 'disabled' : ''; ?>>
+                <button id="mdp-generate-now" class="button button-primary " <?php disabled($is_processing || !$options['enabled']); ?>>
                     <span class="dashicons dashicons-controls-play"></span>
-                    Generate Now
+                    <?php esc_html_e('Generate Now', 'markdownpress'); ?>
                 </button>
-                <button id="mdp-stop-generation" class="button button-secondary button-hero button-stop"
+                <button id="mdp-stop-generation" class="button button-secondary button-stop"
                     style="<?php echo $is_processing ? '' : 'display:none;'; ?>">
                     <span class="dashicons dashicons-controls-pause"></span>
-                    Stop
+                    <?php esc_html_e('Stop', 'markdownpress'); ?>
                 </button>
                 <button id="mdp-clear-cache" class="button button-secondary">
                     <span class="dashicons dashicons-trash"></span>
-                    Clear Cache
+                    <?php esc_html_e('Clear Cache', 'markdownpress'); ?>
                 </button>
 
                 <?php if (file_exists(MDP_CACHE_DIR . 'llms.txt')): ?>
@@ -231,271 +248,96 @@ class MDP_Admin
                 </div>
             </div>
 
-            <!-- Error Logs -->
-            <div id="mdp-logs-section" class="mdp-logs-section" style="margin-top: 24px;">
-                <div class="mdp-logs-header">
-                    <h2 style="margin:0; padding:0; border:0; font-size: 18px;">
-                        <span class="dashicons dashicons-warning" style="margin-right: 8px;"></span>
-                        <?php esc_html_e('Processing Errors & Logs', 'markdownpress'); ?>
-                    </h2>
-                    <div>
-                        <button type="button" id="mdp-refresh-logs" class="button button-secondary button-small">
-                            <span class="dashicons dashicons-update"></span>
-                            <?php esc_html_e('Refresh', 'markdownpress'); ?>
-                        </button>
-                        <button type="button" id="mdp-clear-logs" class="button button-link-delete button-small" style="margin-left: 8px;">
-                            <?php esc_html_e('Clear logs', 'markdownpress'); ?>
-                        </button>
-                    </div>
-                </div>
-                <div id="mdp-logs-container" class="mdp-logs-container">
-                    <div class="mdp-logs-loading"><?php esc_html_e('Loading logs...', 'markdownpress'); ?></div>
-                </div>
-            </div>
-
-            <!-- Settings form -->
+            </div></details>
             <form method="post" action="options.php" class="mdp-settings-form">
                 <?php settings_fields('mdp_options_group'); ?>
-
-                <div class="mdp-settings-grid">
-
-                    <!-- General settings -->
-                    <div class="mdp-settings-section">
-                        <h2>General</h2>
-                        <table class="form-table">
-                            <tr>
-                                <th>Enable</th>
-                                <td>
-                                    <label>
-                                        <input type="checkbox" name="mdp_options[enabled]" value="1" <?php checked($options['enabled']); ?> />
-                                        Enable MarkdownPress and serving
-                                    </label>
-                                    <p class="description">
-                                        Allows serving Markdown automatically when a request is made with
-                                        <code>Accept: text/markdown</code> in header.
-                                    </p>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Content source</th>
-                                <td>
-                                    <label>
-                                        <input type="radio" name="mdp_options[source]" value="sitemap" <?php checked($options['source'], 'sitemap'); ?> />
-                                        XML Sitemap (Best for builders)
-                                    </label><br>
-                                    <label>
-                                        <input type="radio" name="mdp_options[source]" value="all" <?php checked($options['source'], 'all'); ?> />
-                                        All published content (Core only - posts, pages, etc.)
-                                    </label>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Post types</th>
-                                <td>
-                                    <?php foreach ($all_post_types as $pt): ?>
-                                        <label style="display: inline-block; margin-right: 16px; margin-bottom: 6px;">
-                                            <input type="checkbox" name="mdp_options[post_types][]"
-                                                value="<?php echo esc_attr($pt->name); ?>" <?php checked(in_array($pt->name, $options['post_types'])); ?> />
-                                            <?php echo esc_html($pt->label); ?> (
-                                            <?php echo esc_html($pt->name); ?>)
-                                        </label>
-                                    <?php endforeach; ?>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Include</th>
-                                <td>
-                                    <label>
-                                        <input type="checkbox" name="mdp_options[include_taxonomies]" value="1" <?php checked($options['include_taxonomies']); ?> />
-                                        Taxonomy archives (categories, tags, custom taxonomies)
-                                    </label><br>
-                                    <label>
-                                        <input type="checkbox" name="mdp_options[include_authors]" value="1" <?php checked($options['include_authors']); ?> />
-                                        Author archives
-                                    </label>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Rendering method</th>
-                                <td>
-                                    <select name="mdp_options[content_method]" id="mdp-content-method">
-                                        <option value="both" <?php selected($options['content_method'], 'both'); ?>>Combined
-                                            (Smart Fallback)</option>
-                                        <option value="filter" <?php selected($options['content_method'], 'filter'); ?>>
-                                            WordPress Filters (Fast)</option>
-                                        <option value="http" <?php selected($options['content_method'], 'http'); ?>>HTTP Fetch
-                                            (100% Accurate)</option>
-                                    </select>
-                                    <div class="description" style="margin-top: 10px; line-height: 1.6;">
-                                        <div style="margin-bottom: 12px;">
-                                            <strong>Combined (Smart Fallback)</strong><br>
-                                            — Recommended. Uses WordPress filters first for speed, then automatically falls back to HTTP Fetch for page builders like Bricks or Elementor if the content appears empty.<br>
-                                            — Best if ACF is NOT present.
-                                        </div>
-                                        <div style="margin-bottom: 12px;">
-                                            <strong>WordPress Filters (Fast)</strong><br>
-                                            — Standard method using <code>apply_filters('the_content')</code>. Works well for Gutenberg and classic sites.
-                                        </div>
-                                        <div>
-                                            <strong>HTTP Fetch (100% Accurate)</strong><br>
-                                            — Fetches the page exactly like a browser. Slowest method, but bypasses all builder limitations to get the true final content.<br>
-                                            — <strong>Most reliable method for sites using ACF fields, WooCommerce, or custom templates (CPTs).</strong>
-                                        </div>
-                                    </div>
-                                </td>
-                            </tr>
-                        </table>
+                <details open class="aa-section">
+                    <summary><span class="dashicons dashicons-admin-settings" aria-hidden="true"></span><?php esc_html_e('Content and visibility', 'markdownpress'); ?></summary>
+                    <div class="aa-body">
+                        <?php self::toggle('enabled', __('Enable MarkdownPress', 'markdownpress'), __('Serve public content with ?format=markdown or the Accept: text/markdown header.', 'markdownpress'), $options); ?>
+                        <label class="aa-row"><strong><?php esc_html_e('Content source', 'markdownpress'); ?></strong>
+                            <select name="mdp_options[source]">
+                                <option value="sitemap" <?php selected($options['source'], 'sitemap'); ?>><?php esc_html_e('XML sitemap', 'markdownpress'); ?></option>
+                                <option value="all" <?php selected($options['source'], 'all'); ?>><?php esc_html_e('All public content', 'markdownpress'); ?></option>
+                            </select>
+                        </label>
+                        <fieldset><legend><?php esc_html_e('Post types', 'markdownpress'); ?></legend>
+                        <?php foreach ($all_post_types as $pt) : if (!is_post_type_viewable($pt)) continue; ?>
+                            <label><input type="checkbox" name="mdp_options[post_types][]" value="<?php echo esc_attr($pt->name); ?>" <?php checked(in_array($pt->name, $options['post_types'], true)); ?>> <?php echo esc_html($pt->label); ?></label>
+                        <?php endforeach; ?>
+                        </fieldset>
+                        <?php
+                        self::toggle('include_taxonomies', __('Category and tag archives', 'markdownpress'), '', $options);
+                        self::toggle('include_authors', __('Author archives', 'markdownpress'), '', $options);
+                        ?>
+                        <label class="mdp-wide"><strong><?php esc_html_e('Excluded URLs', 'markdownpress'); ?></strong>
+                            <textarea name="mdp_options[exclude_urls]" rows="4" placeholder="/archive/"><?php echo esc_textarea($options['exclude_urls']); ?></textarea>
+                            <span class="description"><?php esc_html_e('Enter one URL fragment per line. Changes to visibility clear existing exports. Run generation again after saving.', 'markdownpress'); ?></span>
+                        </label>
                     </div>
-
-                    <!-- Output settings -->
-                    <div class="mdp-settings-section">
-                        <h2>Output</h2>
-                        <table class="form-table">
-                            <tr>
-                                <th>YAML frontmatter</th>
-                                <td>
-                                    <label>
-                                        <input type="checkbox" name="mdp_options[frontmatter]" value="1" <?php checked($options['frontmatter']); ?> />
-                                        Include title, URL, dates, categories, tags in each markdown file
-                                    </label>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>JSON schema</th>
-                                <td>
-                                    <label>
-                                        <input type="checkbox" id="mdp-append-json-schema" name="mdp_options[append_json_schema]" value="1" <?php checked($json_schema_available && $options['append_json_schema']); ?> <?php disabled(!$json_schema_available); ?> />
-                                        Append JSON schema to the end of each markdown file
-                                    </label>
-                                    <p class="description">
-                                        Available only with the HTTP Fetch rendering method. Uses existing
-                                        <code>application/ld+json</code> blocks from the rendered public page HTML.
-                                        Pages without JSON-LD schema are left unchanged.
-                                    </p>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Generate _all.md</th>
-                                <td>
-                                    <label>
-                                        <input type="checkbox" name="mdp_options[generate_all_md]" value="1" <?php checked($options['generate_all_md']); ?> />
-                                        Concatenate all pages into a single file (for LLM context windows)
-                                    </label>
-                                    <p class="description">Warning: can be very large on big sites.</p>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Generate llms.txt</th>
-                                <td>
-                                    <label>
-                                        <input type="checkbox" name="mdp_options[generate_llms_txt]" value="1" <?php checked($options['generate_llms_txt']); ?> />
-                                        Generate <code>/llms.txt</code> and <code>/llms-full.txt</code>
-                                    </label>
-                                    <p class="description">Like robots.txt but for LLMs. Describes your site structure for AI
-                                        crawlers.</p>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Exclude URLs</th>
-                                <td>
-                                    <textarea name="mdp_options[exclude_urls]" rows="5"
-                                        class="large-text code"><?php echo esc_textarea($options['exclude_urls']); ?></textarea>
-                                    <p class="description">One URL pattern per line. Pages matching any pattern will be
-                                        excluded.<br>
-                                        Built-in exclusions: <code>/wp-admin</code>, <code>/wp-login</code>,
-                                        <code>/wp-json</code>, <code>/feed</code>, <code>/cart</code>, <code>/checkout</code>,
-                                        <code>/my-account</code>
-                                    </p>
-                                </td>
-                            </tr>
-                        </table>
+                </details>
+                <details open class="aa-section">
+                    <summary><span class="dashicons dashicons-media-document" aria-hidden="true"></span><?php esc_html_e('Output and rendering', 'markdownpress'); ?></summary>
+                    <div class="aa-body">
+                        <label class="aa-row"><strong><?php esc_html_e('Rendering method', 'markdownpress'); ?></strong>
+                            <select name="mdp_options[content_method]" id="mdp-content-method">
+                            <?php foreach (['both'=>__('Filters with HTTP fallback', 'markdownpress'), 'filter'=>__('WordPress filters', 'markdownpress'), 'http'=>__('Public HTML via HTTP', 'markdownpress')] as $value=>$label) : ?>
+                                <option value="<?php echo esc_attr($value); ?>" <?php selected($options['content_method'], $value); ?>><?php echo esc_html($label); ?></option>
+                            <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <?php
+                        self::toggle('frontmatter', __('YAML metadata', 'markdownpress'), __('Add a title, URL, dates and terms to each file.', 'markdownpress'), $options);
+                        self::toggle('append_json_schema', __('Append JSON-LD', 'markdownpress'), __('Only available with public HTML via HTTP.', 'markdownpress'), $options);
+                        self::toggle('generate_all_md', __('Generate _all.md', 'markdownpress'), __('A combined file may be very large.', 'markdownpress'), $options);
+                        self::toggle('generate_llms_txt', __('Generate llms.txt and llms-full.txt', 'markdownpress'), __('Publish the site overview and full public export.', 'markdownpress'), $options);
+                        ?>
                     </div>
-
-                    <!-- Schedule settings -->
-                    <div class="mdp-settings-section">
-                        <h2>Schedule & Performance</h2>
-                        <table class="form-table">
-                            <tr>
-                                <th>Cron time</th>
-                                <td>
-                                    <input type="time" name="mdp_options[cron_time]"
-                                        value="<?php echo esc_attr($options['cron_time']); ?>" />
-                                    <p class="description">
-                                        <?php esc_html_e('Daily full regeneration time (server timezone:', 'markdownpress'); ?>
-                                        <?php echo esc_html(wp_timezone_string()); ?>)
-                                    </p>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Batch size</th>
-                                <td>
-                                    <input type="number" name="mdp_options[batch_size]"
-                                        value="<?php echo esc_attr($options['batch_size']); ?>" min="1" max="100" step="1"
-                                        style="width: 80px;" />
-                                    <p class="description">Number of pages to process per batch (1–100). Lower = gentler on
-                                        server.</p>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Batch delay</th>
-                                <td>
-                                    <input type="number" name="mdp_options[batch_delay]"
-                                        value="<?php echo esc_attr($options['batch_delay']); ?>" min="1" max="30" step="1"
-                                        style="width: 80px;" /> minutes
-                                    <p class="description">Pause between batches (1–30 min). Also helps prevent overloading the
-                                        server.</p>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Auto-regenerate</th>
-                                <td>
-                                    <label>
-                                        <input type="checkbox" name="mdp_options[regenerate_on_save]" value="1" <?php checked($options['regenerate_on_save']); ?> />
-                                        Regenerate markdown when a post is published/updated
-                                    </label>
-                                </td>
-                            </tr>
-                        </table>
+                </details>
+                <details class="aa-section">
+                    <summary><span class="dashicons dashicons-clock" aria-hidden="true"></span><?php esc_html_e('Schedule and performance', 'markdownpress'); ?></summary>
+                    <div class="aa-body">
+                        <label class="aa-row"><strong><?php esc_html_e('Daily generation time', 'markdownpress'); ?></strong>
+                            <span class="description"><?php echo esc_html(wp_timezone_string()); ?></span>
+                            <input type="time" required name="mdp_options[cron_time]" value="<?php echo esc_attr($options['cron_time']); ?>">
+                        </label>
+                        <?php foreach (['batch_size'=>[__('Pages per batch', 'markdownpress'),100], 'batch_delay'=>[__('Minutes between batches', 'markdownpress'),30]] as $key=>[$label,$max]) : ?>
+                            <label class="aa-row"><strong><?php echo esc_html($label); ?></strong>
+                                <input type="number" required min="1" max="<?php echo (int)$max; ?>" name="mdp_options[<?php echo esc_attr($key); ?>]" value="<?php echo (int)$options[$key]; ?>">
+                            </label>
+                        <?php endforeach;
+                        self::toggle('regenerate_on_save', __('Regenerate on save', 'markdownpress'), __('Withdrawn pages are removed even when this is off.', 'markdownpress'), $options); ?>
                     </div>
-                </div>
-
-                <p class="mdp-cache-dir-info">
-                    <strong>Markdown files directory:</strong> <code><?php echo esc_html(MDP_CACHE_DIR); ?></code><br>
-                </p>
-
-                <p class="mdp-cache-dir-info">
-                    <strong>URL access:</strong> You can view the Markdown version of any page by adding <code>?format=markdown</code> to its URL.
-                </p>
-
-                <?php
-                $has_htaccess = MDP_Htaccess::has_rules();
-                $server_software = isset($_SERVER['SERVER_SOFTWARE']) ? sanitize_text_field(wp_unslash($_SERVER['SERVER_SOFTWARE'])) : '';
-                $is_apache = stripos($server_software, 'apache') !== false || stripos($server_software, 'litespeed') !== false;
-                ?>
-                <div class="mdp-cache-dir-info" style="margin-top: 8px;">
-                    <strong>Fast serving:</strong>
-                    <?php if ($has_htaccess): ?>
-                        <span style="color: #00a32a;">✅ Active (.htaccess rules installed)</span>
-                        <p class="description">Markdown files are served directly by Apache — no PHP/WordPress overhead (~2ms
-                            response).</p>
-                    <?php elseif ($is_apache): ?>
-                        <span style="color: #dba617;">⚠️ Not active</span>
-                        <p class="description">.htaccess is not writable. <a href="#"
-                                onclick="MDP_Htaccess.add_rules(); return false;">Try to install rules</a> or add them manually.
-                            Files are served via PHP fallback (~50-200ms).</p>
-                    <?php else: ?>
-                        <span style="color: #72777c;">ℹ️ Nginx detected — PHP fallback active</span>
-                        <details style="margin-top: 8px;">
-                            <summary>Show Nginx config snippet</summary>
-                            <pre
-                                style="background: #1d2327; color: #c3c4c7; padding: 12px; border-radius: 4px; overflow-x: auto; margin-top: 8px;"><?php echo esc_html(MDP_Htaccess::get_nginx_config()); ?></pre>
-                        </details>
-                    <?php endif; ?>
-                </div>
-
-                <?php submit_button('Save Settings'); ?>
+                </details>
+                <?php submit_button(__('Save settings', 'markdownpress')); ?>
             </form>
+            <details class="aa-section" id="mdp-logs-section">
+                <summary><span class="dashicons dashicons-list-view" aria-hidden="true"></span><?php esc_html_e('Storage and logs', 'markdownpress'); ?></summary>
+                <div class="aa-body">
+                    <p><code><?php echo esc_html(MDP_CACHE_DIR); ?></code></p>
+                    <p><?php esc_html_e('Block direct access to this directory on the web server. Remove any old static Markdown redirects.', 'markdownpress'); ?></p>
+                    <div class="mdp-actions">
+                        <button type="button" class="button" id="mdp-refresh-logs"><?php esc_html_e('Refresh log', 'markdownpress'); ?></button>
+                        <button type="button" class="button-link-delete" id="mdp-clear-logs"><?php esc_html_e('Clear log', 'markdownpress'); ?></button>
+                    </div>
+                    <pre id="mdp-logs-container" aria-live="polite"></pre>
+                </div>
+            </details>
         </div>
+        <?php
+    }
+
+    private static function toggle($key, $label, $help, $options)
+    {
+        $schema = $key === 'append_json_schema';
+        $disabled = $schema && $options['content_method'] !== 'http';
+        ?>
+        <label class="aa-row">
+            <strong><?php echo esc_html($label); ?></strong>
+            <?php if ($help) : ?><span class="description"><?php echo esc_html($help); ?></span><?php endif; ?>
+            <input id="mdp-<?php echo esc_attr(str_replace('_','-',$key)); ?>" type="checkbox"
+                name="mdp_options[<?php echo esc_attr($key); ?>]" value="1" <?php checked(!$disabled && $options[$key]); disabled($disabled); ?>>
+        </label>
         <?php
     }
 
@@ -508,9 +350,10 @@ class MDP_Admin
     {
         check_ajax_referer('mdp_admin_nonce', 'nonce');
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__('Permission denied', 'markdownpress'), 403);
         }
 
+        if (!mdp_get_options()['enabled']) wp_send_json_error(__('Enable MarkdownPress first.', 'markdownpress'));
         $generator = new MDP_Generator();
         $total = $generator->queue_all();
 
@@ -545,7 +388,7 @@ class MDP_Admin
     {
         check_ajax_referer('mdp_admin_nonce', 'nonce');
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__('Permission denied', 'markdownpress'), 403);
         }
 
         // 1. Clear CRON.
@@ -563,7 +406,7 @@ class MDP_Admin
             file_put_contents(MDP_CACHE_DIR . '_status.json', wp_json_encode($status));
         }
 
-        wp_send_json_success(array('message' => 'Generation stopped.'));
+        wp_send_json_success(array('message' => __('Generation stopped.', 'markdownpress')));
     }
 
     /**
@@ -573,14 +416,15 @@ class MDP_Admin
     {
         check_ajax_referer('mdp_admin_nonce', 'nonce');
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__('Permission denied', 'markdownpress'), 403);
         }
 
+        wp_clear_scheduled_hook('mdp_cron_batch');
         MDP_Generator::clear_cache();
 
         // Queue and status are cleaned as part of clear_cache (they're JSON files in the cache dir).
 
-        wp_send_json_success(array('message' => 'Cache cleared.'));
+        wp_send_json_success(array('message' => __('Cache cleared.', 'markdownpress')));
     }
 
     /**
@@ -590,7 +434,7 @@ class MDP_Admin
     {
         check_ajax_referer('mdp_admin_nonce', 'nonce');
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__('Permission denied', 'markdownpress'), 403);
         }
 
         $status = MDP_Generator::get_status();
@@ -611,7 +455,7 @@ class MDP_Admin
     {
         check_ajax_referer('mdp_admin_nonce', 'nonce');
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__('Permission denied', 'markdownpress'), 403);
         }
 
         $log_file = MDP_Generator::get_error_log_file();
@@ -621,7 +465,7 @@ class MDP_Admin
         }
 
         // Return last 1MB of logs at most.
-        $logs = file_get_contents($log_file);
+        $logs = file_get_contents($log_file, false, null, max(0, filesize($log_file) - MB_IN_BYTES), MB_IN_BYTES);
         wp_send_json_success(array('logs' => $logs));
     }
 
@@ -632,7 +476,7 @@ class MDP_Admin
     {
         check_ajax_referer('mdp_admin_nonce', 'nonce');
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error(__('Permission denied', 'markdownpress'), 403);
         }
 
         $log_file = MDP_Generator::get_error_log_file();
@@ -640,7 +484,7 @@ class MDP_Admin
             wp_delete_file($log_file);
         }
 
-        wp_send_json_success(array('message' => 'Logs cleared.'));
+        wp_send_json_success(array('message' => __('Logs cleared.', 'markdownpress')));
     }
 
     /* ───────────────────────────── Helpers ───────────────────────────── */
@@ -664,7 +508,7 @@ class MDP_Admin
         $zip = new ZipArchive();
 
         if ($zip->open($zip_file, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-            wp_die('Could not create temporary ZIP file.');
+            wp_die(esc_html__('Could not create temporary ZIP file.', 'markdownpress'));
         }
 
         $root_path = MDP_CACHE_DIR;
@@ -674,13 +518,18 @@ class MDP_Admin
         );
 
         foreach ($files as $name => $file) {
-            if (!$file->isDir()) {
+            if ($file->isFile() && !$file->isLink() && in_array($file->getFilename(), ['index.md','_all.md','_sitemap.md','llms.txt','llms-full.txt'], true)) {
                 $file_path = $file->getRealPath();
                 $relative_path = substr($file_path, strlen($root_path));
                 $zip->addFile($file_path, $relative_path);
             }
         }
 
+        if (!$zip->numFiles) {
+            $zip->close();
+            if (is_file($zip_file)) wp_delete_file($zip_file);
+            wp_die(esc_html__('No exports available.', 'markdownpress'));
+        }
         $zip->close();
 
         // Serve the file.
@@ -691,7 +540,7 @@ class MDP_Admin
         header('Pragma: no-cache');
         header('Expires: 0');
 
-        // Note: Using direct readfile/unlink for temp download as WP_Filesystem 
+        // Note: Using direct readfile/unlink for temp download as WP_Filesystem
         // is overkill for serving a single temporary system file to header.
         readfile($zip_file);
         wp_delete_file($zip_file);

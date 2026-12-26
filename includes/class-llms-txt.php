@@ -30,6 +30,7 @@ class MDP_Llms_Txt
      */
     private static function generate_llms_txt()
     {
+        $converter = new MDP_Converter();
         $site_name = get_bloginfo('name');
         $site_desc = get_bloginfo('description');
         $site_url = home_url('/');
@@ -51,8 +52,8 @@ class MDP_Llms_Txt
 
         if (!empty($pages)) {
             $txt .= "## Main Sections\n\n";
-            $converter = new MDP_Converter();
             foreach ($pages as $page) {
+                if (!$converter->public_post($page)) continue;
                 $url = get_permalink($page->ID);
                 $md_url = $url . (strpos($url, '?') !== false ? '&' : '?') . 'format=markdown';
                 $excerpt = $converter->get_post_excerpt($page, 20);
@@ -71,6 +72,7 @@ class MDP_Llms_Txt
         if (!empty($posts)) {
             $txt .= "## Recent Posts\n\n";
             foreach ($posts as $post) {
+                if (!$converter->public_post($post)) continue;
                 $url = get_permalink($post->ID);
                 $md_url = $url . (strpos($url, '?') !== false ? '&' : '?') . 'format=markdown';
                 $date = get_the_date('Y-m-d', $post->ID);
@@ -88,6 +90,7 @@ class MDP_Llms_Txt
         if (!empty($custom_types)) {
             $txt .= "## Content Types\n\n";
             foreach ($custom_types as $cpt) {
+                if (!in_array($cpt->name, $converter->get_allowed_post_types(), true)) continue;
                 $count = wp_count_posts($cpt->name);
                 $publish_count = isset($count->publish) ? $count->publish : 0;
                 if ($publish_count > 0) {
@@ -124,32 +127,23 @@ class MDP_Llms_Txt
     private static function generate_llms_full_txt()
     {
         $all_md_file = MDP_CACHE_DIR . '_all.md';
-        if (file_exists($all_md_file)) {
-            // Just copy _all.md as llms-full.txt.
+        if (mdp_get_options()['generate_all_md'] && is_file($all_md_file)) {
             copy($all_md_file, MDP_CACHE_DIR . 'llms-full.txt');
-        } else {
-            // Generate a simpler version.
-            $txt = "# " . get_bloginfo('name') . " — Full Content\n\n";
-            $txt .= "Generated: " . current_time('Y-m-d H:i:s') . "\n\n---\n\n";
-
-            $post_types = get_post_types(array('public' => true), 'names');
-            $posts = get_posts(array(
-                'post_type' => $post_types,
-                'post_status' => 'publish',
-                'posts_per_page' => -1,
-                'orderby' => 'menu_order title',
-                'order' => 'ASC',
-            ));
-
-            foreach ($posts as $post) {
-                $txt .= "## {$post->post_title}\n\n";
-                $txt .= "URL: " . get_permalink($post->ID) . "\n";
-                $txt .= "Type: {$post->post_type}\n\n";
-                $content = apply_filters('the_content', $post->post_content);
-                $txt .= MDP_Html_To_Markdown::convert($content) . "\n\n---\n\n";
-            }
-
-            file_put_contents(MDP_CACHE_DIR . 'llms-full.txt', MDP_Html_To_Markdown::normalize_text($txt));
+            return;
         }
+        // Never reconstruct the full export from unfiltered raw posts.
+        $out = fopen(MDP_CACHE_DIR . 'llms-full.txt', 'wb');
+        if (!$out) return;
+        fwrite($out, '# ' . get_bloginfo('name') . "\n\n");
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(MDP_CACHE_DIR, FilesystemIterator::SKIP_DOTS));
+        foreach ($files as $file) {
+            if ($file->isLink() || !$file->isFile() || $file->getFilename() !== 'index.md') continue;
+            $input = fopen($file->getPathname(), 'rb');
+            if (!$input) continue;
+            stream_copy_to_stream($input, $out);
+            fclose($input);
+            fwrite($out, "\n\n---\n\n");
+        }
+        fclose($out);
     }
 }

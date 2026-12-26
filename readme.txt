@@ -1,10 +1,10 @@
 === MarkdownPress ===
-Contributors: juditth
+Contributors: jitka88
 Tags: markdown, ai, llms, sitemap, bricks, elementor
-Requires at least: 5.7
-Tested up to: 6.7
-Stable tag: 1.4.2
-Requires PHP: 7.4
+Requires at least: 7.0
+Tested up to: 7.2
+Stable tag: 2.0.0
+Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,14 +12,14 @@ Creates a clean Markdown mirror of your WordPress site for AI crawlers and LLM t
 
 == Description ==
 
-MarkdownPress automatically generates Markdown versions of all your WordPress content and serves them to AI crawlers and LLM tools.
+MarkdownPress automatically generates Markdown versions of selected public WordPress content and serves them to AI crawlers and LLM tools.
 
 = Features =
 
-* Converts all published posts, pages, and custom post types to clean Markdown.
+* Converts eligible public posts, pages and custom post types to clean Markdown.
 * Smart Serving: Detects Accept: text/markdown header and serves MD files automatically.
 * LLM Ready: Generates llms.txt and llms-full.txt (following the /llms.txt standard).
-* Fast Response: Uses .htaccess rewrite rules for ultra-fast direct serving (~2ms).
+* WordPress checks visibility before serving Markdown. Block direct web access to wp-content/markdownpress/ and remove legacy static rewrites.
 * Page Builder Support: Special handling for Bricks, Elementor, and other builders using HTTP fallback rendering.
 * Batch Processing: Generates content in small batches via Cron to prevent server overload.
 * SEO & Robot friendly: Adds X-Robots-Tag: noindex to all Markdown files.
@@ -27,12 +27,19 @@ MarkdownPress automatically generates Markdown versions of all your WordPress co
 
 == Installation ==
 
+Before upgrading, block direct access to the export directory. Check for custom server rules that serve old files directly. The plugin removes its marked rewrite block from a writable WordPress .htaccess. On Nginx configure the restriction in the server configuration. See SECURITY.md in the repository.
+
+After upgrading, regenerate the exports. Withdrawing, deleting or renaming a published page clears the entire generated mirror because archives and summaries can contain excerpts. Individual pages regenerate on demand. Run a full generation to restore the summaries immediately or wait for the daily job. Arbitrary URLs outside the supported WordPress content types are skipped.
+
 1. Upload the plugin to the `/wp-content/plugins/` directory.
 2. Activate the plugin through the 'Plugins' menu in WordPress.
 3. Go to **Settings > MarkdownPress** to configure your preferences.
 4. Click **Generate Now** to build your first markdown mirror.
 
 == Changelog ==
+
+= 2.0.0 =
+* Public visibility checks, export invalidation and a redesigned dashboard. Regenerate exports and remove legacy static rewrites after updating. Requires WordPress 7.0 and PHP 8.2.
 
 = 1.4.2 =
 * Added info.json with plugin update metadata.

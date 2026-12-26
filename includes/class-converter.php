@@ -50,26 +50,14 @@ class MDP_Converter
     public function convert_post($post_id)
     {
         $post = get_post($post_id);
-        if (!$post || $post->post_status !== 'publish') {
+        if (!$this->public_post($post)) {
             $this->last_error = "Post not found or not published.";
             return false;
         }
 
         $options = mdp_get_options();
 
-        // Check if this post type should be processed.
-        $allowed_types = $this->get_allowed_post_types();
-        if (!in_array($post->post_type, $allowed_types, true)) {
-            $this->last_error = "Post type '{$post->post_type}' is not allowed in settings.";
-            return false;
-        }
-
-        // Check exclusion.
-        $permalink = get_permalink($post_id);
-        if ($this->is_excluded($permalink)) {
-            $this->last_error = "URL is excluded by rules.";
-            return false;
-        }
+        $permalink = get_permalink($post);
 
         // Get rendered content.
         $html = $this->get_rendered_content($post, $options['content_method']);
@@ -99,7 +87,10 @@ class MDP_Converter
             wp_mkdir_p($dir);
         }
 
-        // Write file.
+        // Re-check the source after a slow HTTP render.
+        clean_post_cache($post_id);
+        $current = get_post($post_id);
+        if (!$this->public_post($current) || get_permalink($current) !== $permalink) return false;
         $result = (bool) file_put_contents($file_path, $full_content);
         if (!$result) {
             $this->last_error = "Could not write file to: {$file_path}";
@@ -117,7 +108,7 @@ class MDP_Converter
     public function convert_term($term_id, $taxonomy)
     {
         $term = get_term($term_id, $taxonomy);
-        if (!$term || is_wp_error($term)) {
+        if (!$term || is_wp_error($term) || !is_taxonomy_viewable($taxonomy) || !mdp_get_options()['include_taxonomies']) {
             $this->last_error = "Term not found or invalid (ID: {$term_id}, Tax: {$taxonomy}).";
             return false;
         }
@@ -171,6 +162,7 @@ class MDP_Converter
         if (!empty($posts)) {
             $md .= "## Příspěvky\n\n";
             foreach ($posts as $p) {
+                if (!$this->public_post($p)) continue;
                 $md .= '- [' . $p->post_title . '](' . get_permalink($p->ID) . ")\n";
             }
         }
@@ -195,7 +187,7 @@ class MDP_Converter
     public function convert_author($user_id)
     {
         $user = get_user_by('ID', $user_id);
-        if (!$user) {
+        if (!$user || !mdp_get_options()['include_authors']) {
             $this->last_error = "User not found (ID: {$user_id}).";
             return false;
         }
@@ -241,6 +233,7 @@ class MDP_Converter
         if (!empty($posts)) {
             $md .= "## Příspěvky\n\n";
             foreach ($posts as $p) {
+                if (!$this->public_post($p)) continue;
                 $md .= '- [' . $p->post_title . '](' . get_permalink($p->ID) . ")\n";
             }
         }
@@ -300,12 +293,13 @@ class MDP_Converter
         if (!empty($recent)) {
             $md .= "## Nejnovější příspěvky\n\n";
             foreach ($recent as $p) {
+                if (!$this->public_post($p)) continue;
                 $date = get_the_date('Y-m-d', $p->ID);
                 $md .= "- [{$p->post_title}](" . get_permalink($p->ID) . ") ({$date})\n";
             }
         }
 
-        $file_path = MDP_CACHE_DIR . 'index.md';
+        $file_path = $this->url_to_cache_path($home_url);
         $md = $this->append_json_schema($md, $home_url);
 
         return (bool) file_put_contents($file_path, MDP_Html_To_Markdown::normalize_text($md));
@@ -314,38 +308,18 @@ class MDP_Converter
     /**
      * Delete cached markdown for a post.
      */
-    public function delete_cache_for_post($post_id)
+    public function public_post($post): bool
     {
-        $permalink = get_permalink($post_id);
-        if (!$permalink) {
-            return;
-        }
-        $file_path = $this->url_to_cache_path($permalink);
-        if (file_exists($file_path)) {
-            wp_delete_file($file_path);
-        }
-        // Try removing empty parent directories.
-        $dir = dirname($file_path);
-
-        global $wp_filesystem;
-        if (empty($wp_filesystem)) {
-            require_once ABSPATH . 'wp-admin/includes/file.php';
-            WP_Filesystem();
-        }
-
-        while ($dir !== MDP_CACHE_DIR && is_dir($dir)) {
-            $files = glob($dir . '/*');
-            if (empty($files)) {
-                if ($wp_filesystem) {
-                    $wp_filesystem->rmdir($dir);
-                } else {
-                    @rmdir($dir); // Fallback.
-                }
-                $dir = dirname($dir);
-            } else {
-                break;
+        if (!$post instanceof WP_Post || $post->post_status !== 'publish' || $post->post_password !== ''
+            || !is_post_publicly_viewable($post) || !in_array($post->post_type, $this->get_allowed_post_types(), true)) return false;
+        $url = get_permalink($post);
+        if (!$url || $this->is_excluded($url)) return false;
+        if (function_exists('wc_get_page_id')) {
+            foreach (['cart', 'checkout', 'myaccount'] as $page) {
+                if ($post->ID === wc_get_page_id($page)) return false;
             }
         }
+        return (bool) apply_filters('mdp_public_post', true, $post);
     }
 
     /* ───────────────────────────── Content rendering ───────────────────────────── */
@@ -356,10 +330,26 @@ class MDP_Converter
      */
     private function get_rendered_content(WP_Post $post, $method = 'filter')
     {
+        $user = get_current_user_id();
+        $keys = ['post', 'id', 'authordata', 'currentday', 'currentmonth', 'page', 'pages', 'multipage', 'more', 'numpages'];
+        $original = array_intersect_key($GLOBALS, array_flip($keys));
+        try {
+            if ($user) wp_set_current_user(0);
+            return $this->render_public($post, $method);
+        } finally {
+            if ($user) wp_set_current_user($user);
+            foreach ($keys as $key) {
+                if (array_key_exists($key, $original)) $GLOBALS[$key] = $original[$key];
+                else unset($GLOBALS[$key]);
+            }
+        }
+    }
+
+    private function render_public(WP_Post $post, $method)
+    {
         // Strategy 1: apply_filters — works with Gutenberg, Elementor, WPBakery, ACF, etc.
         if ($method === 'filter' || $method === 'both') {
             // Set up global post context (needed for some builders & shortcodes).
-            $original_post = isset($GLOBALS['post']) ? $GLOBALS['post'] : null;
             $GLOBALS['post'] = $post;
             setup_postdata($post);
 
@@ -369,14 +359,6 @@ class MDP_Converter
             // If the content is empty but it's a Bricks page, try explicit render.
             if (empty(trim(wp_strip_all_tags($html))) && class_exists('\Bricks\Frontend')) {
                 $html = \Bricks\Frontend::render_data($post->ID);
-            }
-
-            // Restore original.
-            if ($original_post) {
-                $GLOBALS['post'] = $original_post;
-                setup_postdata($original_post);
-            } else {
-                wp_reset_postdata();
             }
 
             if (!empty(trim(wp_strip_all_tags($html)))) {
@@ -398,7 +380,10 @@ class MDP_Converter
      */
     public function fetch_content_via_http($url)
     {
+        if (!self::same_site($url) || $this->is_excluded($url)) return '';
         $response = wp_remote_get($url, array(
+            'redirection' => 0,
+            'limit_response_size' => 8 * MB_IN_BYTES,
             'timeout' => 30,
             'user-agent' => 'MarkdownPress/1.0',
             'headers' => array(
@@ -411,6 +396,10 @@ class MDP_Converter
             return '';
         }
 
+        if (wp_remote_retrieve_response_code($response) !== 200) {
+            $this->last_error = 'Expected a public HTTP 200 response.';
+            return '';
+        }
         $body = MDP_Html_To_Markdown::normalize_text(wp_remote_retrieve_body($response));
         if (empty($body)) {
             $this->last_error = "HTTP Fetch returned empty body (Status: " . wp_remote_retrieve_response_code($response) . ").";
@@ -628,6 +617,10 @@ class MDP_Converter
         $parsed = wp_parse_url($url);
         $path = isset($parsed['path']) ? $parsed['path'] : '/';
         $path = $this->sanitize_url_path($path);
+        // Plain permalinks differ only in their query string.
+        if (!empty($parsed['query'])) {
+            $path = trim($path . '/_query-' . hash('sha256', $parsed['query']), '/');
+        }
 
         if (empty($path)) {
             return MDP_CACHE_DIR . 'index.md';
@@ -781,7 +774,7 @@ class MDP_Converter
     /**
      * Check if a URL is excluded.
      */
-    private function is_excluded($url)
+    public function is_excluded($url)
     {
         $options = mdp_get_options();
         $excludes = array_filter(array_map('trim', explode("\n", $options['exclude_urls'])));
@@ -811,6 +804,16 @@ class MDP_Converter
     /**
      * Get list of allowed post types to process.
      */
+    public static function same_site($url): bool
+    {
+        $parts = wp_parse_url($url);
+        $home = wp_parse_url(home_url('/'));
+        return isset($parts['host'], $parts['scheme']) && !isset($parts['user']) && !isset($parts['pass'])
+            && strtolower($parts['host']) === strtolower($home['host'])
+            && $parts['scheme'] === $home['scheme'] && ($parts['port'] ?? null) === ($home['port'] ?? null)
+            && str_starts_with(trailingslashit($parts['path'] ?? '/'), trailingslashit($home['path'] ?? '/'));
+    }
+
     public function get_allowed_post_types()
     {
         $options = mdp_get_options();

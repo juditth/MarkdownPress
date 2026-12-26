@@ -2,24 +2,26 @@
 
 Created by Jitka Klingenbergová
 
-MarkdownPress automatically generates Markdown versions of all your WordPress content and serves them to AI crawlers and LLM tools.
+MarkdownPress automatically generates Markdown versions of selected public WordPress content and serves them to AI crawlers and LLM tools.
 
 ### Plugin Details
-- **Tested up to:** 6.7
-- **Stable tag:** 1.4.2
+- **Requires at least:** 7.0
+- **Requires PHP:** 8.2
+- **Tested up to:** 7.2
+- **Stable tag:** 2.0.0
 - **License:** GPLv2 or later
 - **License URI:** https://www.gnu.org/licenses/gpl-2.0.html
 
 ## Features
 
-- **Converts** all published posts, pages, and custom post types to clean Markdown.
+- **Converts** eligible public posts, pages and custom post types to clean Markdown.
 - **Smart Serving**: Detects `Accept: text/markdown` header and serves MD files automatically.
 - **LLM Ready**: Generates `llms.txt` and `llms-full.txt` (following the /llms.txt standard).
-- **Fast Response**: Uses `.htaccess` rewrite rules for ultra-fast direct serving (~2ms).
+* WordPress checks visibility before serving Markdown. Block direct web access to wp-content/markdownpress/ and remove legacy static rewrites.
 - **Page Builder Support**: Special handling for Bricks, Elementor, and WooCommerce content (using HTTP fallback rendering).
 - **Batch Processing**: Generates content in small batches via Cron to prevent server overload.
 - **SEO & Robot friendly**: Adds `X-Robots-Tag: noindex` to all Markdown files.
-- **Auto-Update**: Built-in support for self-hosted updates via GitHub.
+- **Auto-Update**: Built-in support for self-hosted updates.
 
 ## Technical Details
 
@@ -29,14 +31,18 @@ MarkdownPress **does not use any custom database tables**. All data is stored in
 2.  **Filesystem**: Generated Markdown files, queue state, and status are stored in `wp-content/markdownpress/`; multisite installs use a separate `sites/<blog-id>-<domain>/` subdirectory for each site.
 
 ### Update System
-This plugin includes an integrated update checker that connects to GitHub for updates. You don't need to manually upload new versions.
+This plugin includes an integrated update checker that reads the update manifest from vyladeny-web.cz. You don't need to manually upload new versions.
 
 ### Performance
 The plugin is designed to be invisible to your human visitors.
 - Generation happens in the background via WordPress Cron.
-- Serving is handled by Apache (`.htaccess`) where possible, bypassing PHP entirely.
+* WordPress checks visibility before serving Markdown. Block direct web access to wp-content/markdownpress/ and remove legacy static rewrites.
 
 ## Installation
+
+Before upgrading, block direct access to the export directory. Check for custom server rules that serve old files directly. The plugin removes its marked rewrite block from a writable WordPress .htaccess. On Nginx configure the restriction in the server configuration. See SECURITY.md in the repository.
+
+After upgrading, regenerate the exports. Withdrawing, deleting or renaming a published page clears the entire generated mirror because archives and summaries can contain excerpts. Individual pages regenerate on demand. Run a full generation to restore the summaries immediately or wait for the daily job. Arbitrary URLs outside the supported WordPress content types are skipped.
 
 1. Upload the plugin to the `/wp-content/plugins/` directory.
 2. Activate the plugin through the 'Plugins' menu in WordPress.
@@ -45,13 +51,16 @@ The plugin is designed to be invisible to your human visitors.
 
 ## Serving Markdown
 
-You can access the markdown version of any page by either:
+Request the Markdown version of an eligible public page by either of these methods.
 - Sending an HTTP header `Accept: text/markdown`.
 - Adding `?format=markdown` to the URL.
 
 Example: `curl -H "Accept: text/markdown" https://your-site.com/about/`
 
 ## Changelog
+
+= 2.0.0 =
+* Public visibility checks, export invalidation and a redesigned dashboard. Regenerate exports and remove legacy static rewrites after updating. Requires WordPress 7.0 and PHP 8.2.
 
 = 1.4.2 =
 * Added info.json with plugin update metadata.

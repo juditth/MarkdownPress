@@ -1,13 +1,18 @@
 <?php
 /**
  * Plugin Name: MarkdownPress
- * Plugin URI:  https://github.com/juditth/wordpress-to-markdown
+ * Plugin URI: https://github.com/juditth/MarkdownPress/
  * Description: Creates a markdown mirror of your WordPress site. Serves content via Accept: text/markdown header, generates llms.txt for AI crawlers.
- * Version:     1.4.2
- * Author:      Jitka Klingenbergová
- * Author URI:  https://vyladeny-web.cz/
- * License:     GPLv2 or later
+ * Version: 2.0.0
+ * Author: Jitka Klingenbergová
+ * Author URI: https://vyladeny-web.cz/atlas-plugins/
+ * License: GPLv2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: markdownpress
+ * Domain Path: /languages
+ * Requires at least: 7.0
+ * Requires PHP: 8.2
+ * Update URI: https://vyladeny-web.cz/plugins/markdownpress/
  */
 
 if (!defined('ABSPATH')) {
@@ -16,7 +21,7 @@ if (!defined('ABSPATH')) {
 
 /* ───────────────────────────── Constants ───────────────────────────── */
 
-define('MDP_VERSION', '1.4.2');
+define('MDP_VERSION', '2.0.0');
 define('MDP_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('MDP_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('MDP_PLUGIN_FILE', __FILE__);
@@ -93,19 +98,8 @@ function mdp_get_options()
  */
 function mdp_activate()
 {
-    // Create markdown files directory.
-    if (!file_exists(MDP_CACHE_DIR)) {
-        wp_mkdir_p(MDP_CACHE_DIR);
-    }
-
-    // Add .htaccess to protect direct directory listing.
-    $htaccess = MDP_CACHE_DIR . '.htaccess';
-    if (!file_exists($htaccess)) {
-        file_put_contents($htaccess, "Options -Indexes\n");
-    }
-
-    // Insert .htaccess rewrite rules for fast serving (Apache/LiteSpeed).
-    MDP_Htaccess::add_rules();
+    MDP_Htaccess::protect();
+    MDP_Generator::clear_cache();
 
     // Check for existing settings.
     $old_options = get_option('wpmc_options');
@@ -131,6 +125,7 @@ function mdp_activate()
         update_option('mdp_options', mdp_get_options());
     }
 
+    mdp_schedule_cron();
     update_option('mdp_version', MDP_VERSION);
 }
 register_activation_hook(__FILE__, 'mdp_activate');
@@ -145,14 +140,26 @@ function mdp_maybe_upgrade()
         return;
     }
 
-    if (!file_exists(MDP_CACHE_DIR)) {
-        wp_mkdir_p(MDP_CACHE_DIR);
-    }
-
-    MDP_Htaccess::add_rules();
+    MDP_Htaccess::protect();
+    MDP_Generator::clear_cache();
+    mdp_schedule_cron();
     update_option('mdp_version', MDP_VERSION);
 }
-add_action('admin_init', 'mdp_maybe_upgrade');
+add_action('init', 'mdp_maybe_upgrade');
+add_action('init', static function () {
+    load_plugin_textdomain('markdownpress', false, dirname(plugin_basename(__FILE__)) . '/languages');
+});
+add_action('update_option_mdp_options', static function ($old, $new) {
+    mdp_schedule_cron();
+    $keys = ['enabled','source','post_types','exclude_urls','include_taxonomies','include_authors','content_method','append_json_schema','frontmatter','generate_all_md','generate_llms_txt'];
+    foreach ($keys as $key) {
+        if (($old[$key] ?? null) !== ($new[$key] ?? null)) {
+            wp_clear_scheduled_hook('mdp_cron_batch');
+            MDP_Generator::clear_cache();
+            break;
+        }
+    }
+}, 10, 2);
 
 /**
  * Plugin deactivation.
@@ -186,6 +193,7 @@ function mdp_schedule_cron()
     wp_clear_scheduled_hook('mdp_cron_generate');
 
     $options = mdp_get_options();
+    if (!$options['enabled']) return;
     $time_parts = explode(':', $options['cron_time']);
     $hour = isset($time_parts[0]) ? intval($time_parts[0]) : 2;
     $minute = isset($time_parts[1]) ? intval($time_parts[1]) : 0;
@@ -207,6 +215,7 @@ function mdp_schedule_cron()
  * Cron: start full regeneration — just queues all URLs.
  */
 add_action('mdp_cron_generate', function () {
+    if (!mdp_get_options()['enabled']) return;
     $generator = new MDP_Generator();
     $generator->queue_all();
     // Schedule batch processing if not already running.
@@ -219,6 +228,7 @@ add_action('mdp_cron_generate', function () {
  * Cron: process next batch from queue.
  */
 add_action('mdp_cron_batch', function () {
+    if (!mdp_get_options()['enabled']) return;
     $generator = new MDP_Generator();
     $remaining = $generator->process_batch();
     // If everything is done, clear the batch cron and generate summary files.
@@ -235,34 +245,28 @@ add_action('mdp_cron_batch', function () {
 
 /* ───────────────────────────── Event-driven updates ───────────────────────────── */
 
-add_action('save_post', function ($post_id, $post) {
+// Archive pages and summaries can also contain a withdrawn title or excerpt.
+add_action('post_updated', static function ($id, $after, $before) {
+    if ($before->post_status !== 'publish' || !is_post_type_viewable($before->post_type)) return;
+    if ($after->post_status !== 'publish' || $after->post_password !== '' ||
+        $before->post_name !== $after->post_name || $before->post_parent !== $after->post_parent ||
+        $before->post_type !== $after->post_type || get_permalink($before) !== get_permalink($after)) {
+        MDP_Generator::clear_cache(true);
+    }
+}, 10, 3);
+
+add_action('before_delete_post', static function ($id, $post) {
+    if ($post->post_status === 'publish' && is_post_type_viewable($post->post_type)) MDP_Generator::clear_cache(true);
+}, 10, 2);
+
+add_action('save_post', static function ($id, $post) {
     $options = mdp_get_options();
-    if (!$options['enabled'] || !$options['regenerate_on_save']) {
-        return;
-    }
-    if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) {
-        return;
-    }
-    if ($post->post_status !== 'publish') {
-        // If unpublished, delete the cached markdown.
-        $converter = new MDP_Converter();
-        $converter->delete_cache_for_post($post_id);
-        return;
-    }
-    // Regenerate this single post.
-    $converter = new MDP_Converter();
-    $converter->convert_post($post_id);
+    if (!$options['enabled'] || !$options['regenerate_on_save'] || $post->post_status !== 'publish'
+        || wp_is_post_revision($id) || wp_is_post_autosave($id)) return;
+    (new MDP_Converter())->convert_post($id);
 }, 20, 2);
 
-add_action('delete_post', function ($post_id) {
-    $converter = new MDP_Converter();
-    $converter->delete_cache_for_post($post_id);
-});
-
-/* ───────────────────────────── Markdown serving ───────────────────────────── */
-
-// This must run early, but after most core functions are available.
-add_action('init', array('MDP_Server', 'init'), 1);
+add_action('template_redirect', [MDP_Server::class, 'init'], -10);
 
 /**
  * Add "View Markdown" link to Admin Bar.
@@ -279,11 +283,11 @@ add_action('admin_bar_menu', function ($wp_admin_bar) {
 
     $wp_admin_bar->add_node(array(
         'id' => 'mdp-show-markdown',
-        'title' => '<span class="ab-icon dashicons dashicons-media-text" style="top:2px;"></span> View Markdown',
+        'title' => '<span class="ab-icon dashicons dashicons-media-text" style="top:2px;"></span> ' . esc_html__('View Markdown', 'markdownpress'),
         'href' => add_query_arg('format', 'markdown'),
         'meta' => array(
             'target' => '_blank',
-            'title' => 'View the Markdown version of this page',
+            'title' => __('View the Markdown version of this page', 'markdownpress'),
         ),
     ));
 }, 100);

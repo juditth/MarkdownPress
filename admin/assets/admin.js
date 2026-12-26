@@ -23,7 +23,7 @@
         var $btn = $(this);
 
         if ($btn.prop('disabled')) return;
-        $btn.prop('disabled', true).text('Starting...');
+        $btn.prop('disabled', true).text(mdpAdmin.starting);
 
         $.post(mdpAdmin.ajaxUrl, {
             action: 'mdp_generate_now',
@@ -31,18 +31,19 @@
         }, function(response) {
             if (response.success) {
                 var data = response.data;
-                $btn.text('Generating...');
+                $btn.text(mdpAdmin.generating);
                 showProgress(data.status);
 
                 // Start polling for status updates.
+                if (data.remaining > 0) $('#mdp-stop-generation').show();
                 startPolling();
             } else {
-                alert('Error: ' + (response.data || 'Unknown error'));
-                $btn.prop('disabled', false).html('<span class="dashicons dashicons-controls-play"></span> Generate Now');
+                alert(mdpAdmin.error + (response.data || mdpAdmin.unknown));
+                $btn.prop('disabled', false).text(mdpAdmin.start);
             }
         }).fail(function() {
-            alert('Request failed. Please try again.');
-            $btn.prop('disabled', false).html('<span class="dashicons dashicons-controls-play"></span> Generate Now');
+            alert(mdpAdmin.failed);
+            $btn.prop('disabled', false).text(mdpAdmin.start);
         });
     });
 
@@ -51,9 +52,9 @@
         e.preventDefault();
         var $btn = $(this);
 
-        if (!confirm('Stop the current generation? You can start again later.')) return;
+        if (!confirm(mdpAdmin.stopConfirm)) return;
 
-        $btn.prop('disabled', true).text('Stopping...');
+        $btn.prop('disabled', true).text(mdpAdmin.stopping);
 
         $.post(mdpAdmin.ajaxUrl, {
             action: 'mdp_stop_generation',
@@ -63,8 +64,8 @@
                 stopPolling();
                 location.reload();
             } else {
-                alert('Error: ' + (response.data || 'Unknown error'));
-                $btn.prop('disabled', false).text('Stop');
+                alert(mdpAdmin.error + (response.data || mdpAdmin.unknown));
+                $btn.prop('disabled', false).text(mdpAdmin.stop);
             }
         });
     });
@@ -73,7 +74,7 @@
     $('#mdp-clear-cache').on('click', function(e) {
         e.preventDefault();
 
-        if (!confirm('Delete all cached markdown files? This cannot be undone.')) {
+        if (!confirm(mdpAdmin.clearConfirm)) {
             return;
         }
 
@@ -87,7 +88,7 @@
             if (response.success) {
                 location.reload();
             } else {
-                alert('Error: ' + (response.data || 'Unknown error'));
+                alert(mdpAdmin.error + (response.data || mdpAdmin.unknown));
             }
             $btn.prop('disabled', false);
         });
@@ -115,9 +116,9 @@
                     stopPolling();
                     $('#mdp-generate-now')
                         .prop('disabled', false)
-                        .html('<span class="dashicons dashicons-controls-play"></span> Generate Now');
-                    $('#mdp-status-text').text('Done!');
-                    $('#mdp-status-detail').text(status.processed + ' pages processed' + (status.errors > 0 ? ' (' + status.errors + ' errors)' : ''));
+                        .text(mdpAdmin.start);
+                    $('#mdp-status-text').text(mdpAdmin.done);
+                    $('#mdp-status-detail').text(status.processed + ' / ' + status.total);
 
                     // Reload after a moment to update all stats.
                     setTimeout(function() {
@@ -141,8 +142,8 @@
 
         var pct = status.total > 0 ? Math.round(status.processed / status.total * 100) : 0;
         $progress.find('.mdp-progress-fill').css('width', pct + '%');
-        $('#mdp-progress-text').text(status.processed + ' / ' + status.total + ' pages (' + pct + '%)');
-        $('#mdp-status-text').text('Processing...');
+        $('#mdp-progress-text').text(status.processed + ' / ' + status.total + ' (' + pct + '%)');
+        $('#mdp-status-text').text(mdpAdmin.working);
         $('#mdp-status-detail').text(status.processed + ' / ' + status.total);
 
         // Refresh logs during processing if there are errors.
@@ -163,7 +164,7 @@
         }, function(response) {
             if (response.success) {
                 if (!response.data.logs) {
-                    $container.html('<div class="mdp-logs-empty">No errors logged yet. Good job!</div>');
+                    $container.text(mdpAdmin.empty);
                 } else {
                     $container.text(response.data.logs);
                     if (autoScroll) {
@@ -186,7 +187,7 @@
 
     $('#mdp-clear-logs').on('click', function(e) {
         e.preventDefault();
-        if (!confirm('Clear all processing logs?')) return;
+        if (!confirm(mdpAdmin.clearLog)) return;
 
         $.post(mdpAdmin.ajaxUrl, {
             action: 'mdp_clear_logs',
@@ -199,16 +200,11 @@
     });
 
     // If already processing on page load, start polling.
-    if ($('#mdp-status-text').text().trim() === 'Processing...') {
+    if ($('#mdp-status-text').text().trim() === mdpAdmin.working) {
         startPolling();
     }
 
-    // Initial log load.
-    loadLogs(true);
-
-    // Refresh logs every 5 seconds.
-    setInterval(function() {
-        loadLogs(true);
-    }, 5000);
-
+    $('#mdp-logs-section').on('toggle', function() {
+        if (this.open) loadLogs(true);
+    });
 })(jQuery);

@@ -1,0 +1,249 @@
+# Czech (Czechia) translations for markdownpress.
+# Copyright (C) 2026 Jitka Klingenbergová
+# This file is distributed under the same license as the markdownpress
+# project.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: markdownpress 2.0.0\n"
+"POT-Creation-Date: 2026-12-26 14:08+0100\n"
+"PO-Revision-Date: 2026-12-26 14:08+0100\n"
+"Last-Translator: Atlas\n"
+"Language: cs_CZ\n"
+"Language-Team: Czech\n"
+"Plural-Forms: nplurals=3; plural=((n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.10.3\n"
+
+msgid "A combined file may be very large."
+msgstr "Společný soubor může na velkém webu zabrat hodně místa."
+
+msgid "Add a title, URL, dates and terms to each file."
+msgstr "Do každého souboru přidá název, URL, data a zařazení do kategorií."
+
+msgid "Append JSON-LD"
+msgstr "Připojit strukturovaná data JSON-LD"
+
+msgid "Author archives"
+msgstr "Archivy autorů"
+
+msgid "Category and tag archives"
+msgstr "Archivy kategorií a štítků"
+
+msgid "Enable MarkdownPress first."
+msgstr "Nejdřív zapněte MarkdownPress."
+
+msgid "Enable MarkdownPress"
+msgstr "Zapnout MarkdownPress"
+
+msgid "Filters with HTTP fallback"
+msgstr "Filtry a případně HTTP"
+
+msgid "Generate _all.md"
+msgstr "Vytvářet _all.md"
+
+msgid "Generate llms.txt and llms-full.txt"
+msgstr "Vytvářet llms.txt a llms-full.txt"
+
+msgid "Idle"
+msgstr "Připraveno"
+
+msgid "MarkdownPress batch interval"
+msgstr "Interval dávek MarkdownPress"
+
+msgid "Minutes between batches"
+msgstr "Pauza mezi dávkami v minutách"
+
+msgid "No exports available."
+msgstr "Žádné exporty ke stažení."
+
+msgid "Only available with public HTML via HTTP."
+msgstr "Dostupné jen při načítání veřejného HTML přes HTTP."
+
+msgid "Pages per batch"
+msgstr "Počet stránek v dávce"
+
+msgid "Processing..."
+msgstr "Zpracovávám…"
+
+msgid "Public HTML via HTTP"
+msgstr "Veřejné HTML přes HTTP"
+
+msgid "Publish the site overview and full public export."
+msgstr "Zveřejní přehled webu a celý export veřejného obsahu."
+
+msgid "Regenerate on save"
+msgstr "Obnovit při uložení"
+
+msgid "Save settings"
+msgstr "Uložit nastavení"
+
+msgid "Select at least one post type."
+msgstr "Vyberte alespoň jeden typ obsahu."
+
+msgid ""
+"Serve public content with ?format=markdown or the Accept: text/markdown "
+"header."
+msgstr ""
+"Veřejný obsah zpřístupníte pomocí ?format=markdown nebo hlavičky Accept: "
+"text/markdown."
+
+msgid "Settings"
+msgstr "Nastavení"
+
+msgid "Withdrawn pages are removed even when this is off."
+msgstr "Skryté stránky se z exportu odstraní i při vypnuté volbě."
+
+msgid "WordPress filters"
+msgstr "Filtry WordPressu"
+
+msgid "YAML metadata"
+msgstr "Metadata YAML"
+
+msgid "ZipArchive PHP extension is not enabled on your server."
+msgstr "Na serveru chybí rozšíření PHP ZipArchive."
+
+msgid "errors"
+msgstr "chyb"
+
+msgid "All public content"
+msgstr "Veškerý veřejný obsah"
+
+msgid ""
+"Block direct access to this directory on the web server. Remove any old "
+"static Markdown redirects."
+msgstr ""
+"Na serveru zakažte přímý přístup k této složce. Odstraňte stará pravidla "
+"pro přímé načítání Markdownu."
+
+msgid "Clear Cache"
+msgstr "Vymazat exporty"
+
+msgid "Clear log"
+msgstr "Vymazat záznamy"
+
+msgid "Content and visibility"
+msgstr "Obsah a viditelnost"
+
+msgid "Content source"
+msgstr "Zdroj obsahu"
+
+msgid "Daily generation time"
+msgstr "Čas denního exportu"
+
+msgid "Download ZIP"
+msgstr "Stáhnout ZIP"
+
+msgid ""
+"Enter one URL fragment per line. Changes to visibility clear existing "
+"exports. Run generation again after saving."
+msgstr ""
+"Na každý řádek zadejte část URL. Změny viditelnosti smažou stávající "
+"exporty. Po uložení spusťte generování znovu."
+
+msgid "Excluded URLs"
+msgstr "Vyloučené adresy"
+
+msgid "Export status"
+msgstr "Stav exportu"
+
+msgid "Generate Now"
+msgstr "Vygenerovat nyní"
+
+msgid "Markdown files folder size"
+msgstr "Velikost složky"
+
+msgid "Next cron run"
+msgstr "Další spuštění"
+
+msgid "Output and rendering"
+msgstr "Výstup a zpracování"
+
+msgid "Post types"
+msgstr "Typy obsahu"
+
+msgid "Processed files"
+msgstr "Zpracované soubory"
+
+msgid "Public pages in Markdown and summaries for AI tools."
+msgstr "Veřejné stránky v Markdownu a přehledy pro nástroje umělé inteligence."
+
+msgid "Refresh log"
+msgstr "Obnovit záznamy"
+
+msgid "Rendering method"
+msgstr "Způsob načítání"
+
+msgid "Schedule and performance"
+msgstr "Plánování a výkon"
+
+msgid "Stop"
+msgstr "Zastavit"
+
+msgid "Storage and logs"
+msgstr "Úložiště a záznamy"
+
+msgid "View llms.txt"
+msgstr "Zobrazit llms.txt"
+
+msgid "XML sitemap"
+msgstr "Mapa webu XML"
+
+msgid "pages"
+msgstr "stránek"
+
+msgid "No entries yet."
+msgstr "Zatím žádné záznamy."
+
+msgid "Starting..."
+msgstr "Spouštím…"
+
+msgid "Generating..."
+msgstr "Generuji…"
+
+msgid "Done!"
+msgstr "Hotovo"
+
+msgid "Error: "
+msgstr "Chyba: "
+
+msgid "Unknown error"
+msgstr "Neznámá chyba"
+
+msgid "Request failed. Please try again."
+msgstr "Požadavek se nezdařil. Zkuste to znovu."
+
+msgid "Stopping..."
+msgstr "Zastavuji…"
+
+msgid "Stop the current generation? You can start again later."
+msgstr "Zastavit generování? Později ho můžete spustit znovu."
+
+msgid "Delete all cached markdown files? This cannot be undone."
+msgstr "Smazat všechny exporty Markdownu? Tuto akci nelze vrátit."
+
+msgid "Clear all processing logs?"
+msgstr "Vymazat všechny záznamy o zpracování?"
+
+msgid "View Markdown"
+msgstr "Zobrazit Markdown"
+
+msgid "View the Markdown version of this page"
+msgstr "Zobrazit tuto stránku ve formátu Markdown"
+
+msgid "Permission denied"
+msgstr "Nemáte dostatečné oprávnění."
+
+msgid "Generation stopped."
+msgstr "Generování bylo zastaveno."
+
+msgid "Cache cleared."
+msgstr "Mezipaměť byla vymazána."
+
+msgid "Logs cleared."
+msgstr "Protokoly byly vymazány."
+
+msgid "Could not create temporary ZIP file."
+msgstr "Dočasný soubor ZIP se nepodařilo vytvořit."

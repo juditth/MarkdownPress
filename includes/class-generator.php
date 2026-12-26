@@ -149,8 +149,12 @@ class MDP_Generator
             }
         }
 
-        // Update queue and status files.
-        file_put_contents(self::get_queue_file(), wp_json_encode($queue));
+        if ($queue) {
+            file_put_contents(self::get_queue_file(), wp_json_encode($queue), LOCK_EX);
+        } else {
+            $status['finished'] = current_time('mysql');
+            wp_delete_file(self::get_queue_file());
+        }
         file_put_contents(self::get_status_file(), wp_json_encode($status));
 
         return count($queue);
@@ -176,11 +180,13 @@ class MDP_Generator
             $posts = get_posts(array(
                 'post_type' => $post_type,
                 'post_status' => 'publish',
+                'has_password' => false,
                 'posts_per_page' => -1,
                 'fields' => 'ids',
                 'no_found_rows' => true,
             ));
             foreach ($posts as $post_id) {
+                if (!$converter->public_post(get_post($post_id))) continue;
                 $items[] = array('type' => 'post', 'id' => $post_id);
             }
         }
@@ -227,7 +233,7 @@ class MDP_Generator
         $sitemap_url = home_url('/wp-sitemap.xml');
 
         $response = wp_remote_get($sitemap_url, array(
-            'timeout' => 15,
+            'timeout' => 15, 'redirection' => 0, 'limit_response_size' => 8 * MB_IN_BYTES,
             'user-agent' => 'markdownpress/1.0',
         ));
 
@@ -235,7 +241,7 @@ class MDP_Generator
             // Try Yoast sitemap.
             $sitemap_url = home_url('/sitemap_index.xml');
             $response = wp_remote_get($sitemap_url, array(
-                'timeout' => 15,
+                'timeout' => 15, 'redirection' => 0, 'limit_response_size' => 8 * MB_IN_BYTES,
                 'user-agent' => 'markdownpress/1.0',
             ));
         }
@@ -260,12 +266,13 @@ class MDP_Generator
     /**
      * Parse a sitemap XML and extract all URLs (including sub-sitemaps).
      */
-    private function parse_sitemap($xml_string)
+    private function parse_sitemap($xml_string, $depth = 0)
     {
+        if ($depth > 3) return [];
         $urls = array();
 
         libxml_use_internal_errors(true);
-        $xml = simplexml_load_string($xml_string);
+        $xml = simplexml_load_string($xml_string, SimpleXMLElement::class, LIBXML_NONET);
         if (!$xml) {
             return $urls;
         }
@@ -283,12 +290,12 @@ class MDP_Generator
                 }
 
                 $sub_response = wp_remote_get($sub_sitemap_url, array(
-                    'timeout' => 15,
+                    'timeout' => 15, 'redirection' => 0, 'limit_response_size' => 8 * MB_IN_BYTES,
                     'user-agent' => 'markdownpress/1.0',
                 ));
                 if (!is_wp_error($sub_response)) {
                     $sub_body = wp_remote_retrieve_body($sub_response);
-                    $sub_urls = $this->parse_sitemap($sub_body);
+                    $sub_urls = $this->parse_sitemap($sub_body, $depth + 1);
                     $urls = array_merge($urls, $sub_urls);
                 }
             }
@@ -313,14 +320,7 @@ class MDP_Generator
      */
     private function is_site_url($url)
     {
-        $url_parts = wp_parse_url($url);
-        $home_parts = wp_parse_url(home_url('/'));
-
-        if (empty($url_parts['host']) || empty($home_parts['host'])) {
-            return false;
-        }
-
-        return strtolower($url_parts['host']) === strtolower($home_parts['host']);
+        return MDP_Converter::same_site($url);
     }
 
     /**
@@ -341,50 +341,23 @@ class MDP_Generator
             return $converter->convert_homepage();
         }
 
-        // For other URLs (archives, etc.), use refined HTTP fetch from converter.
-        $html = $converter->fetch_content_via_http($url);
-        if (empty($html)) {
-            // Error already set in converter during fetch_content_via_http.
-            return false;
-        }
-
-        $markdown = MDP_Html_To_Markdown::convert($html);
-        if (empty(trim($markdown))) {
-            $converter->set_last_error("Markdown conversion resulted in empty content for URL: {$url}");
-            return false;
-        }
-
+        if (!$this->is_site_url($url) || $converter->is_excluded($url)) return false;
+        // Only allow known public archives from a sitemap.
         $options = mdp_get_options();
-        $fm = '';
-        if ($options['frontmatter']) {
-            // Extract title from HTML more robustly.
-            $title = '';
-            // Get original body for title extraction (since $html is already extracted main content).
-            // Actually, we can fetch it again or just use simple title regex on the already fetched body if we had it.
-            // Let's settle for a simpler approach: if it's a sitemap URL and not a post, we use the URL slug as title fallback.
-            $title = ucwords(str_replace('-', ' ', basename(trim($url, '/'))));
-
-            $fm = "---\n";
-            $fm .= 'title: "' . str_replace('"', '\\"', $title) . '"' . "\n";
-            $fm .= 'url: "' . $url . '"' . "\n";
-            $fm .= 'type: "sitemap_page"' . "\n";
-            $fm .= "---\n\n";
+        if ($options['include_taxonomies']) {
+            foreach (get_taxonomies(['public'=>true]) as $taxonomy) {
+                $term = get_term_by('slug', rawurldecode(basename(wp_parse_url($url, PHP_URL_PATH))), $taxonomy);
+                if ($term && get_term_link($term) === $url) return $converter->convert_term($term->term_id, $taxonomy);
+            }
         }
-
-        $file_path = $converter->url_to_cache_path($url);
-        $dir = dirname($file_path);
-        if (!file_exists($dir)) {
-            wp_mkdir_p($dir);
+        if ($options['include_authors']) {
+            $author = get_user_by('slug', rawurldecode(basename(wp_parse_url($url, PHP_URL_PATH))));
+            if ($author && get_author_posts_url($author->ID) === $url) return $converter->convert_author($author->ID);
         }
+        return false;
 
-        $content = $converter->append_json_schema($fm . $markdown, $url);
-
-        return (bool) file_put_contents($file_path, MDP_Html_To_Markdown::normalize_text($content));
     }
 
-    /**
-     * Generate summary files: _all.md and _sitemap.md.
-     */
     public function generate_summary_files()
     {
         $options = mdp_get_options();
@@ -433,9 +406,10 @@ class MDP_Generator
         $items = glob($dir . '*', GLOB_MARK);
 
         foreach ($items as $item) {
+            if (is_link(rtrim($item, '/'))) continue;
             if (substr($item, -1) === DIRECTORY_SEPARATOR || substr($item, -1) === '/') {
                 $files = array_merge($files, $this->scan_cache_files($item));
-            } elseif (preg_match('/\.md$/i', $item) && basename($item)[0] !== '_') {
+            } elseif (basename($item) === 'index.md') {
                 $files[] = $item;
             }
         }
@@ -526,51 +500,27 @@ class MDP_Generator
     /**
      * Clear the entire markdown files directory.
      */
-    public static function clear_cache()
+    public static function clear_cache($exports_only = false)
     {
-        if (!file_exists(MDP_CACHE_DIR)) {
-            return;
+        if (!is_dir(MDP_CACHE_DIR) || is_link(untrailingslashit(MDP_CACHE_DIR))) return;
+        $files = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator(MDP_CACHE_DIR, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($files as $file) {
+            if ($file->isLink() || !$file->isFile()) continue;
+            $name = $file->getFilename();
+            if ($name === 'index.md' || ($file->getPath() === untrailingslashit(MDP_CACHE_DIR)
+                && (in_array($name, ['_sitemap.md', '_all.md', 'llms.txt', 'llms-full.txt'], true)
+                || (!$exports_only && in_array($name, ['_queue.json','_status.json','_errors.log'], true))))) {
+                wp_delete_file($file->getPathname());
+            }
         }
-        self::delete_directory_contents(MDP_CACHE_DIR);
     }
 
-    /**
-     * Log a message to the plugin log file.
-     */
     public function log_entry($message)
     {
-        $log_file = self::get_error_log_file();
         $timestamp = current_time('mysql');
-        $entry = "[{$timestamp}] {$message}\n";
-        file_put_contents($log_file, $entry, FILE_APPEND);
-    }
-
-    /**
-     * Delete all files in a directory (but keep the directory).
-     */
-    private static function delete_directory_contents($dir)
-    {
-        global $wp_filesystem;
-        if (empty($wp_filesystem)) {
-            require_once ABSPATH . 'wp-admin/includes/file.php';
-            WP_Filesystem();
-        }
-
-        $items = glob($dir . '{,.}[!.,!..]*', GLOB_BRACE | GLOB_MARK);
-        foreach ($items as $item) {
-            if (basename($item) === '.htaccess') {
-                continue;
-            }
-            if (is_dir($item)) {
-                self::delete_directory_contents($item);
-                if ($wp_filesystem) {
-                    $wp_filesystem->rmdir($item);
-                } else {
-                    @rmdir($item);
-                }
-            } else {
-                wp_delete_file($item);
-            }
-        }
+        file_put_contents(self::get_error_log_file(), "[{$timestamp}] {$message}\n", FILE_APPEND | LOCK_EX);
     }
 }

@@ -8,14 +8,14 @@
 if (PHP_SAPI !== 'cli' || empty($argv[1])) {
     exit("Usage: php tests/excerpts.php /path/to/wp-load.php\n");
 }
-$_SERVER['HTTP_HOST'] = 'vibewp.test';
-$_SERVER['SERVER_NAME'] = 'vibewp.test';
+$_SERVER['HTTP_HOST'] = '127.0.0.1';
+$_SERVER['SERVER_NAME'] = '127.0.0.1';
 $_SERVER['SERVER_PORT'] = 80;
 $_SERVER['REQUEST_URI'] = '/wp-admin/';
 $_SERVER['REQUEST_METHOD'] = 'POST';
-define('DISABLE_WP_CRON', true);
 define('DONOTCACHEPAGE', true);
 require $argv[1];
+if (!defined('ATLAS_TEST_SUITE') || !ATLAS_TEST_SUITE || !str_starts_with(DB_NAME, 'atlas_suite_')) exit(1);
 
 function check_excerpt($condition, $message) {
     if (!$condition) { throw new RuntimeException($message); }
