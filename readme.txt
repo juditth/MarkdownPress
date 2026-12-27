@@ -3,7 +3,7 @@ Contributors: jitka88
 Tags: markdown, ai, llms, sitemap, bricks, elementor
 Requires at least: 7.0
 Tested up to: 7.2
-Stable tag: 2.0.0
+Stable tag: 2.0.1
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -37,6 +37,9 @@ After upgrading, regenerate the exports. Withdrawing, deleting or renaming a pub
 4. Click **Generate Now** to build your first markdown mirror.
 
 == Changelog ==
+
+= 2.0.1 =
+* Preserve links, emphasis and inline code in lists. Export category and author archives from sitemaps with plain permalinks. Regenerate existing exports to apply these fixes.
 
 = 2.0.0 =
 * Public visibility checks, export invalidation and a redesigned dashboard. Regenerate exports and remove legacy static rewrites after updating. Requires WordPress 7.0 and PHP 8.2.

@@ -524,7 +524,11 @@ class MDP_Html_To_Markdown
                 if ($li_child instanceof DOMText) {
                     $inner .= preg_replace('/\s+/', ' ', $li_child->textContent);
                 } elseif ($li_child instanceof DOMElement) {
-                    $inner .= self::process_node($li_child);
+                    // process_node renders children. Keep the inline element itself
+                    // so links, emphasis and code survive inside list items.
+                    $wrapper = $list->ownerDocument->createElement('span');
+                    $wrapper->appendChild($li_child->cloneNode(true));
+                    $inner .= self::process_node($wrapper);
                 }
             }
 

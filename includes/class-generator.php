@@ -342,16 +342,24 @@ class MDP_Generator
         }
 
         if (!$this->is_site_url($url) || $converter->is_excluded($url)) return false;
-        // Only allow known public archives from a sitemap.
+        // Plain category and author permalinks use query IDs instead of slugs.
+        // Match the canonical URL before exporting the corresponding archive.
+        wp_parse_str((string) wp_parse_url($url, PHP_URL_QUERY), $query);
         $options = mdp_get_options();
         if ($options['include_taxonomies']) {
+            if (isset($query['cat']) && is_string($query['cat']) && ctype_digit($query['cat'])) {
+                $category = (int) $query['cat'];
+                if (get_category_link($category) === $url) return $converter->convert_term($category, 'category');
+            }
             foreach (get_taxonomies(['public'=>true]) as $taxonomy) {
                 $term = get_term_by('slug', rawurldecode(basename(wp_parse_url($url, PHP_URL_PATH))), $taxonomy);
                 if ($term && get_term_link($term) === $url) return $converter->convert_term($term->term_id, $taxonomy);
             }
         }
         if ($options['include_authors']) {
-            $author = get_user_by('slug', rawurldecode(basename(wp_parse_url($url, PHP_URL_PATH))));
+            $author = isset($query['author']) && is_string($query['author']) && ctype_digit($query['author'])
+                ? get_user_by('id', (int) $query['author'])
+                : get_user_by('slug', rawurldecode(basename(wp_parse_url($url, PHP_URL_PATH))));
             if ($author && get_author_posts_url($author->ID) === $url) return $converter->convert_author($author->ID);
         }
         return false;
