@@ -203,7 +203,7 @@ class MDP_Admin
             </div>
 
             <!-- Action buttons -->
-            <div class="mdp-actions">
+            <div class="mdp-actions aa-actions">
                 <button id="mdp-generate-now" class="button button-primary " <?php disabled($is_processing || !$options['enabled']); ?>>
                     <span class="dashicons dashicons-controls-play"></span>
                     <?php esc_html_e('Generate Now', 'markdownpress'); ?>
@@ -316,7 +316,7 @@ class MDP_Admin
                 <div class="aa-body">
                     <p><code><?php echo esc_html(MDP_CACHE_DIR); ?></code></p>
                     <p><?php esc_html_e('Block direct access to this directory on the web server. Remove any old static Markdown redirects.', 'markdownpress'); ?></p>
-                    <div class="mdp-actions">
+                    <div class="mdp-actions aa-actions">
                         <button type="button" class="button" id="mdp-refresh-logs"><?php esc_html_e('Refresh log', 'markdownpress'); ?></button>
                         <button type="button" class="button-link-delete" id="mdp-clear-logs"><?php esc_html_e('Clear log', 'markdownpress'); ?></button>
                     </div>

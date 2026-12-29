@@ -2,13 +2,13 @@
 .mdp-card-icon{color:var(--aa-accent)}
 .mdp-card-number{font-size:19px;font-weight:600;margin:6px 0}
 .mdp-card-label{font-size:13px;color:var(--aa-sub)}
-.mdp-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
+.mdp-actions{align-items:center;margin-bottom:14px}
 .mdp-actions .button{display:inline-flex;align-items:center;gap:6px;padding:4px 12px}
 .mdp-actions .dashicons{font-size:16px;width:16px;height:16px}
 .mdp-wrap fieldset{padding:16px 0;border-block:1px solid var(--aa-line)}
 .mdp-wrap legend{font-weight:600}
 .mdp-wrap fieldset label{display:inline-block;margin:4px 14px 4px 0}
-.mdp-wrap select,.mdp-wrap input[type=time]{min-height:44px;padding-inline-start:12px}
+.mdp-wrap input[type=time]{min-height:44px;padding-inline-start:12px}
 .mdp-wide{display:block;border-top:1px solid var(--aa-line);padding:16px 0}
 .mdp-progress-bar{height:8px;background:var(--aa-line);border-radius:8px;overflow:hidden}
 .mdp-progress-fill{height:100%;background:var(--aa-accent)}
