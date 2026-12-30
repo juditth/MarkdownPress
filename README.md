@@ -8,7 +8,7 @@ MarkdownPress automatically generates Markdown versions of selected public WordP
 - **Requires at least:** 7.0
 - **Requires PHP:** 8.2
 - **Tested up to:** 7.2
-- **Stable tag:** 2.0.1
+- **Stable tag:** 2.1.0
 - **License:** GPLv2 or later
 - **License URI:** https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -58,6 +58,9 @@ Request the Markdown version of an eligible public page by either of these metho
 Example: `curl -H "Accept: text/markdown" https://your-site.com/about/`
 
 ## Changelog
+
+= 2.1.0 =
+* Update Plugin Update Checker and test Czech text normalization during conversion.
 
 = 2.0.1 =
 * Preserve links, emphasis and inline code in lists. Export category and author archives from sitemaps with plain permalinks. Regenerate existing exports to apply these fixes.

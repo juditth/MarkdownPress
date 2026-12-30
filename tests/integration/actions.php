@@ -11,6 +11,13 @@ $settings=['enabled'=>true,'content_method'=>'http','source'=>'all','append_json
     'batch_size'=>100,'regenerate_on_save'=>false]+mdp_get_options();
 update_option('mdp_options',$settings);
 $c=new MDP_Converter();
+$c->set_last_error('Převod nebyl dokončen');
+verify_case($c->get_last_error()==='Převod nebyl dokončen' && !(new MDP_Converter())->get_last_error(),'Independent converter error states');
+$c->set_last_error('');
+verify_case($c->get_last_error()==='','Clear converter error');
+// The normal parser always wraps the input in a root node. Exercise its fallback separately.
+$fallback=new ReflectionMethod(MDP_Html_To_Markdown::class,'fallback_strip');
+verify_case($fallback->invoke(null,"  <p>Čaj &amp; káva</p>\n\n\n\n<b>&quot;Dárky&quot;</b>  ")==="Čaj & káva\n\n\"Dárky\"",'Fallback preserves entities and paragraph boundaries');
 $id=wp_insert_post(['post_type'=>'page','post_status'=>'publish','post_title'=>'Garden report','post_content'=>'Original']);
 $url=get_permalink($id);
 verify_case(!$c->convert_author(999999) && !$c->convert_term(999999,'category'),'Missing archives');
@@ -67,6 +74,12 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(MDP_CACHE_
 }
 verify_case(isset($expected[$relative],$expected['llms.txt']),'Expected page and summary');
 $_GET=$_REQUEST=$query;
+$original='Česká káva';
+$damaged='ÄŚeskĂˇ kĂˇva';
+verify_case(MDP_Html_To_Markdown::normalize_text($original)===$original,'Preserve Czech UTF-8');
+verify_case(MDP_Html_To_Markdown::normalize_text('Äpfel a čaj ☕')==='Äpfel a čaj ☕','Keep valid multilingual text intact');
+verify_case(MDP_Html_To_Markdown::normalize_text($damaged)===$original,'Repair double-encoded Czech text');
+verify_case(MDP_Html_To_Markdown::normalize_text("\xC8esk\xE1 k\xE1va")===$original,'Decode Windows-1250 bytes');
 // The real download exits. Validate its bytes before returning control to the shell.
 ob_start();
 add_action('shutdown',static function() use ($expected) {

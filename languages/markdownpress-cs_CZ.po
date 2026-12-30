@@ -5,7 +5,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: markdownpress 2.0.1\n"
+"Project-Id-Version: markdownpress 2.1.0\n"
 "POT-Creation-Date: 2026-12-26 14:08+0100\n"
 "PO-Revision-Date: 2026-12-26 14:08+0100\n"
 "Last-Translator: Atlas\n"

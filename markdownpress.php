@@ -3,7 +3,7 @@
  * Plugin Name: MarkdownPress
  * Plugin URI: https://github.com/juditth/MarkdownPress/
  * Description: Creates a markdown mirror of your WordPress site. Serves content via Accept: text/markdown header, generates llms.txt for AI crawlers.
- * Version: 2.0.1
+ * Version: 2.1.0
  * Author: Jitka Klingenbergová
  * Author URI: https://vyladeny-web.cz/atlas-plugins/
  * License: GPLv2 or later
@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) {
 
 /* ───────────────────────────── Constants ───────────────────────────── */
 
-define('MDP_VERSION', '2.0.1');
+define('MDP_VERSION', '2.1.0');
 define('MDP_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('MDP_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('MDP_PLUGIN_FILE', __FILE__);
@@ -301,7 +301,7 @@ if (is_admin()) {
     $puc_path = plugin_dir_path(__FILE__) . 'plugin-update-checker/plugin-update-checker.php';
     if (file_exists($puc_path)) {
         require_once $puc_path;
-        \YahnisElsts\PluginUpdateChecker\v5\PucFactory::buildUpdateChecker(
+        \YahnisElsts\PluginUpdateChecker\v6\PucFactory::buildUpdateChecker(
             'https://vyladeny-web.cz/plugins/markdownpress/info.json',
             __FILE__,
             'markdownpress'

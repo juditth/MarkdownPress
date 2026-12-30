@@ -1,4 +1,4 @@
-# Ověření MarkdownPress 2.0.1
+# Ověření MarkdownPress 2.1.0
 
 Z kořene vývojového projektu spusťte `ATLAS_CONTENT_ONLY=1 ./atlas integration` pro izolovaný test se Search a Cache. Celé `./atlas verify` zahrnuje WordPress 7.0 s PHP 8.2 a WordPress 7.2 s PHP 8.3.
 
