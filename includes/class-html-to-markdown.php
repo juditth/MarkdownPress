@@ -72,14 +72,12 @@ class MDP_Html_To_Markdown
         }
 
         if (!self::is_utf8($text)) {
-            if (function_exists('mb_convert_encoding')) {
-                $text = mb_convert_encoding($text, 'UTF-8', 'Windows-1250,ISO-8859-2,ISO-8859-1');
-            } elseif (function_exists('iconv')) {
-                $converted = @iconv('Windows-1250', 'UTF-8//IGNORE', $text);
-                if ($converted) {
-                    $text = $converted;
-                }
+            // mbstring does not support Windows-1250. Never silently drop bytes.
+            $converted = function_exists('iconv') ? @iconv('Windows-1250', 'UTF-8', $text) : false;
+            if ($converted === false && function_exists('mb_convert_encoding')) {
+                $converted = mb_convert_encoding($text, 'UTF-8', 'ISO-8859-2');
             }
+            return $converted === false ? $text : $converted;
         }
 
         return self::repair_mojibake($text);
@@ -94,17 +92,14 @@ class MDP_Html_To_Markdown
             return $text;
         }
 
-        if (!function_exists('mb_convert_encoding') && !function_exists('iconv')) {
+        if (!function_exists('iconv')) {
             return $text;
         }
 
-        if (function_exists('mb_convert_encoding')) {
-            $candidate = @mb_convert_encoding($text, 'Windows-1250', 'UTF-8');
-        } else {
-            $candidate = @iconv('UTF-8', 'Windows-1250//IGNORE', $text);
-        }
-
-        if (!$candidate || !self::is_utf8($candidate)) {
+        // A lossy conversion can make genuine multilingual text look like a repair.
+        $candidate = @iconv('UTF-8', 'Windows-1250', $text);
+        if ($candidate === false || !self::is_utf8($candidate)
+            || @iconv('Windows-1250', 'UTF-8', $candidate) !== $text) {
             return $text;
         }
 

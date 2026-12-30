@@ -39,7 +39,7 @@ After upgrading, regenerate the exports. Withdrawing, deleting or renaming a pub
 == Changelog ==
 
 = 2.1.0 =
-* Update Plugin Update Checker and test Czech text normalization during conversion.
+* Update Plugin Update Checker and fix Windows-1250 conversion while preserving multilingual UTF-8 text.
 
 = 2.0.1 =
 * Preserve links, emphasis and inline code in lists. Export category and author archives from sitemaps with plain permalinks. Regenerate existing exports to apply these fixes.

@@ -80,6 +80,9 @@ verify_case(MDP_Html_To_Markdown::normalize_text($original)===$original,'Preserv
 verify_case(MDP_Html_To_Markdown::normalize_text('Äpfel a čaj ☕')==='Äpfel a čaj ☕','Keep valid multilingual text intact');
 verify_case(MDP_Html_To_Markdown::normalize_text($damaged)===$original,'Repair double-encoded Czech text');
 verify_case(MDP_Html_To_Markdown::normalize_text("\xC8esk\xE1 k\xE1va")===$original,'Decode Windows-1250 bytes');
+verify_case(MDP_Html_To_Markdown::normalize_text("\x8A\x9A\x8E\x9E \x80")==='ŠšŽž €','Preserve Windows-1250 punctuation and Czech letters');
+verify_case(MDP_Html_To_Markdown::normalize_text($damaged.' ☕')===$damaged.' ☕','Never discard unrepresentable characters during repair');
+verify_case(MDP_Html_To_Markdown::normalize_text("A\x81B")==="A\u{0081}B",'Undefined CP1250 byte falls back without dropping text');
 // The real download exits. Validate its bytes before returning control to the shell.
 ob_start();
 add_action('shutdown',static function() use ($expected) {
